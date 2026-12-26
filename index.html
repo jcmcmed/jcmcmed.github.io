@@ -20,6 +20,11 @@
   .card { border: 1px solid #d5dbe1; border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
   .card h2 { font-size: 1.15rem; margin: 0 0 6px; }
   .card p { margin: 2px 0; }
+  .card div + div { border-top: 1px solid #d5dbe1; margin-top: 8px; padding-top: 8px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 24px; }
+  .filters label { flex: 1; min-width: 220px; font-size: .9rem; color: #5b6673; }
+  select { display: block; width: 100%; margin-top: 4px; font-size: 1rem; padding: 8px; border: 1px solid #99a3ad; border-radius: 6px; background: #fff; color: #1d2733; }
+  .total { font-weight: 600; }
 </style>
 </head>
 <body>
@@ -33,6 +38,14 @@
   <button id="clear" type="button">Clear</button>
 </form>
 <ul id="suggestions" role="listbox" hidden></ul>
+<div class="filters">
+  <label>List by division
+    <select id="division" disabled><option value="">Choose a division</option></select>
+  </label>
+  <label>List by medical school
+    <select id="school" disabled><option value="">Choose a medical school</option></select>
+  </label>
+</div>
 <div id="results" aria-live="polite">Loading&hellip;</div>
 
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
@@ -82,22 +95,42 @@ function matches(query) {
   });
 }
 
-function show(found) {
+// One entry per person, even if they have a row for each medical school
+function group(rows) {
+  const byName = new Map();
+  for (const row of rows) {
+    const key = simplify(row["First name"]) + "|" + simplify(row["Last name"]);
+    if (!byName.has(key)) byName.set(key, []);
+    byName.get(key).push(row);
+  }
+  return [...byName.values()];
+}
+
+function show(found, withTotal) {
   list.hidden = true;
   results.textContent = "";
   if (!found.length) {
-    add(results, "p", "No one found with that name.");
+    add(results, "p", withTotal ? "No one listed for that choice." : "No one found with that name.");
     return;
   }
-  for (const p of found) {
+  const grouped = group(found);
+  if (withTotal) {
+    add(results, "p", `Total listed: ${grouped.length} ${grouped.length === 1 ? "person" : "people"}`)
+      .className = "total";
+  }
+  for (const rows of grouped) {
     const card = add(results, "div", "");
     card.className = "card";
-    add(card, "h2", `${p["First name"]} ${p["Last name"]}`);
-    // Only these columns are shown; Comment is never displayed
-    for (const field of ["Current academic title", "Academic institution",
-                         "Division / specialty", "Year appointed"]) {
-      if (p[field]) add(card, "p", `${field}: ${p[field]}`);
-    }
+    add(card, "h2", `${rows[0]["First name"]} ${rows[0]["Last name"]}`);
+    rows.forEach((p, i) => {
+      const block = add(card, "div", "");
+      // Only these columns are shown; Comment is never displayed
+      for (const field of ["Current academic title", "Academic institution",
+                           "Division / specialty", "Year appointed"]) {
+        const repeated = field === "Division / specialty" && i > 0 && p[field] === rows[0][field];
+        if (p[field] && !repeated) add(block, "p", `${field}: ${p[field]}`);
+      }
+    });
   }
 }
 
@@ -106,13 +139,45 @@ function choose(person) {
   show(matches(simplify(input.value)));
 }
 
+// The two drop-down lists
+const filters = {
+  "Division / specialty": document.getElementById("division"),
+  "Academic institution": document.getElementById("school")
+};
+const resetFilters = () => Object.values(filters).forEach(select => select.value = "");
+
+// Fill each drop-down with the values that appear in the spreadsheet
+function fillFilters() {
+  for (const [column, select] of Object.entries(filters)) {
+    const values = [...new Set(people.map(p => p[column]).filter(Boolean))].sort();
+    for (const value of values) add(select, "option", value).value = value;
+    select.disabled = false;
+  }
+}
+
+function listByFilters() {
+  input.value = "";
+  list.hidden = true;
+  results.textContent = "";
+  const chosen = Object.entries(filters).filter(([, select]) => select.value);
+  if (!chosen.length) return;
+  const found = people
+    .filter(p => chosen.every(([column, select]) => p[column] === select.value))
+    .sort((a, b) => a["Last name"].localeCompare(b["Last name"]) ||
+                    a["First name"].localeCompare(b["First name"]));
+  show(found, true);
+}
+
+Object.values(filters).forEach(select => select.addEventListener("change", listByFilters));
+
 let options = [];
 input.addEventListener("input", () => {
   const query = simplify(input.value);
   list.textContent = "";
   results.textContent = "";
   active = -1;
-  options = query ? matches(query).slice(0, 8) : [];
+  resetFilters();
+  options = query ? group(matches(query)).map(rows => rows[0]).slice(0, 8) : [];
   for (const [i, p] of options.entries()) {
     const item = add(list, "li", `${p["First name"]} ${p["Last name"]}`);
     item.id = `suggestion-${i}`;
@@ -140,14 +205,15 @@ document.getElementById("search").addEventListener("submit", event => {
   event.preventDefault();
   if (!list.hidden && active >= 0) return choose(options[active]);
   const query = simplify(input.value);
-  if (query) show(matches(query));
+  if (query) { resetFilters(); show(matches(query)); }
 });
 
-// "Clear" empties the box and the results
+// "Clear" empties the box, the drop-downs and the results
 document.getElementById("clear").addEventListener("click", () => {
   input.value = "";
   list.hidden = true;
   results.textContent = "";
+  resetFilters();
   input.focus();
 });
 
@@ -159,7 +225,7 @@ new MutationObserver(() => {
 input.addEventListener("input", () => input.removeAttribute("aria-activedescendant"));
 
 load()
-  .then(() => { results.textContent = ""; document.getElementById("go").disabled = false; })
+  .then(() => { results.textContent = ""; document.getElementById("go").disabled = false; fillFilters(); })
   .catch(() => { results.textContent = "The directory could not be loaded. Please try again later."; });
 </script>
 </body>
