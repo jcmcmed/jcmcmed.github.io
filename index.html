@@ -25,6 +25,8 @@
   .filters label { flex: 1; min-width: 220px; font-size: .9rem; color: #5b6673; }
   select { display: block; width: 100%; margin-top: 4px; font-size: 1rem; padding: 8px; border: 1px solid #99a3ad; border-radius: 6px; background: #fff; color: #1d2733; }
   .total { font-weight: 600; }
+  .totalbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  button#export { font-size: 1rem; padding: 8px 14px; }
 </style>
 </head>
 <body>
@@ -115,8 +117,14 @@ function show(found, withTotal) {
   }
   const grouped = group(found);
   if (withTotal) {
-    add(results, "p", `Total listed: ${grouped.length} ${grouped.length === 1 ? "person" : "people"}`)
+    const bar = add(results, "div", "");
+    bar.className = "totalbar";
+    add(bar, "p", `Total listed: ${grouped.length} ${grouped.length === 1 ? "person" : "people"}`)
       .className = "total";
+    const button = add(bar, "button", "Export to Excel");
+    button.type = "button";
+    button.id = "export";
+    button.addEventListener("click", () => exportToExcel(found));
   }
   for (const rows of grouped) {
     const card = add(results, "div", "");
@@ -132,6 +140,18 @@ function show(found, withTotal) {
       }
     });
   }
+}
+
+// Save the list on screen as an Excel file; Comment is never included
+function exportToExcel(found) {
+  const columns = ["Last name", "First name", "Current academic title",
+                   "Academic institution", "Division / specialty", "Year appointed"];
+  const rows = found.map(p => columns.map(c => p[c] ?? ""));
+  const sheet = XLSX.utils.aoa_to_sheet([columns, ...rows]);
+  sheet["!cols"] = columns.map((c, i) => ({ wch: Math.max(c.length, ...rows.map(r => r[i].length)) + 2 }));
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, "Appointments");
+  XLSX.writeFile(book, "academic-appointments.xlsx");
 }
 
 function choose(person) {
