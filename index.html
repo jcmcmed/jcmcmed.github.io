@@ -30,7 +30,7 @@
   <input id="name" type="search" placeholder="Type a first or last name" aria-label="First or last name" autocomplete="off"
     role="combobox" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false">
   <button id="go" disabled>Search</button>
-  <button id="clear" type="button">New search</button>
+  <button id="clear" type="button">Clear</button>
 </form>
 <ul id="suggestions" role="listbox" hidden></ul>
 <div id="results" aria-live="polite">Loading&hellip;</div>
@@ -143,7 +143,7 @@ document.getElementById("search").addEventListener("submit", event => {
   if (query) show(matches(query));
 });
 
-// "New search" empties the box and the results
+// "Clear" empties the box and the results
 document.getElementById("clear").addEventListener("click", () => {
   input.value = "";
   list.hidden = true;
