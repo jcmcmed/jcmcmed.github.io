@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Department of Medicine Academic Appointments</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; color: #1d2733; }
+  h1 { font-size: 1.5rem; }
+  .note { color: #5b6673; font-size: .9rem; }
+  form { display: flex; gap: 8px; margin: 24px 0; }
+  input { flex: 1; min-width: 0; font-size: 1.1rem; padding: 10px; border: 1px solid #99a3ad; border-radius: 6px; }
+  button { font-size: 1.1rem; padding: 10px 18px; border: 0; border-radius: 6px; background: #1f5f99; color: #fff; }
+  button:disabled { opacity: .5; }
+  #suggestions { list-style: none; margin: -20px 0 24px; padding: 0; border: 1px solid #99a3ad; border-radius: 6px; }
+  #suggestions li { padding: 10px; cursor: pointer; }
+  #suggestions li:hover, #suggestions li.active { background: #e6eef6; }
+  #suggestions[hidden] { display: none; }
+  .card { border: 1px solid #d5dbe1; border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
+  .card h2 { font-size: 1.15rem; margin: 0 0 6px; }
+  .card p { margin: 2px 0; }
+</style>
+</head>
+<body>
+<h1>Department of Medicine Academic Appointments</h1>
+<p class="note">Unofficial directory. Please confirm appointments with the academic institution.</p>
+
+<form id="search">
+  <input id="name" type="search" placeholder="Type a first or last name" aria-label="First or last name" autocomplete="off">
+  <button id="go" disabled>Search</button>
+</form>
+<ul id="suggestions" role="listbox" hidden></ul>
+<div id="results" aria-live="polite">Loading&hellip;</div>
+
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script>
+const results = document.getElementById("results");
+const input = document.getElementById("name");
+// The published Google Sheet that holds the names
+const SHEET_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRw7xECfMjy6kFeA92jkF7z-df_GXT_KfOnnLPKKR9cXljJpIByFCSJzgVq0IthFW90C7WRemezCAv9/pub?gid=152474020&single=true&output=csv";
+let people = [];
+
+// Ignore capitals, accents, spaces and punctuation when matching names
+const simplify = s => String(s).normalize("NFD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+function add(parent, tag, text) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  parent.appendChild(el);
+  return el;
+}
+
+async function load() {
+  const response = await fetch(SHEET_URL, { cache: "no-store" });
+  if (!response.ok) throw new Error("Spreadsheet not found");
+  const book = XLSX.read(await response.text(), { type: "string", raw: true });
+  const sheet = book.Sheets[book.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+
+  // Find the header row, so title rows above it don't matter
+  const start = rows.findIndex(r => r.some(c => String(c).trim() === "Last name"));
+  if (start < 0) throw new Error("No 'Last name' column");
+  const headers = rows[start].map(c => String(c).trim());
+
+  people = rows.slice(start + 1)
+    .map(r => Object.fromEntries(headers.map((h, i) => [h, String(r[i] ?? "").trim()])))
+    .filter(p => p["Last name"]);
+}
+
+const list = document.getElementById("suggestions");
+let active = -1;   // which suggestion the arrow keys have highlighted
+
+// Match the start of the first name, last name, or both in either order
+function matches(query) {
+  return people.filter(p => {
+    const first = p["First name"], last = p["Last name"];
+    return [first, last, first + last, last + first]
+      .some(name => simplify(name).startsWith(query));
+  });
+}
+
+function show(found) {
+  list.hidden = true;
+  results.textContent = "";
+  if (!found.length) {
+    add(results, "p", "No one found with that name.");
+    return;
+  }
+  for (const p of found) {
+    const card = add(results, "div", "");
+    card.className = "card";
+    add(card, "h2", `${p["First name"]} ${p["Last name"]}`);
+    // Only these columns are shown; Comment is never displayed
+    for (const field of ["Current academic title", "Academic institution",
+                         "Division / specialty", "Year appointed"]) {
+      if (p[field]) add(card, "p", `${field}: ${p[field]}`);
+    }
+  }
+}
+
+function choose(person) {
+  input.value = `${person["First name"]} ${person["Last name"]}`;
+  show(matches(simplify(input.value)));
+}
+
+let options = [];
+input.addEventListener("input", () => {
+  const query = simplify(input.value);
+  list.textContent = "";
+  results.textContent = "";
+  active = -1;
+  options = query ? matches(query).slice(0, 8) : [];
+  for (const p of options) {
+    const item = add(list, "li", `${p["First name"]} ${p["Last name"]}`);
+    item.setAttribute("role", "option");
+    item.addEventListener("click", () => choose(p));
+  }
+  list.hidden = !options.length;
+});
+
+input.addEventListener("keydown", event => {
+  if (event.key === "Escape") list.hidden = true;
+  if (list.hidden || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
+  event.preventDefault();
+  const step = event.key === "ArrowDown" ? 1 : -1;
+  active = active < 0 && step < 0 ? options.length - 1
+         : (active + step + options.length) % options.length;
+  [...list.children].forEach((li, i) => li.classList.toggle("active", i === active));
+});
+
+document.getElementById("search").addEventListener("submit", event => {
+  event.preventDefault();
+  if (!list.hidden && active >= 0) return choose(options[active]);
+  const query = simplify(input.value);
+  if (query) show(matches(query));
+});
+
+load()
+  .then(() => { results.textContent = ""; document.getElementById("go").disabled = false; })
+  .catch(() => { results.textContent = "The directory could not be loaded. Please try again later."; });
+</script>
+</body>
+</html>
