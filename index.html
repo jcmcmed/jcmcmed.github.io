@@ -108,6 +108,15 @@ function group(rows) {
   return [...byName.values()];
 }
 
+// Combine the academic rank with the department when both are known.
+function academicTitle(p) {
+  const title = (p["Current academic title"] ?? "").trim();
+  const department = (p["Academic Department"] ?? p["Academic department"] ?? "").trim();
+  if (!title || !department || department.toLowerCase() === "other") return title;
+  if (title.toLowerCase().endsWith(" of " + department.toLowerCase())) return title;
+  return `${title} of ${department}`;
+}
+
 function show(found, withTotal) {
   list.hidden = true;
   results.textContent = "";
@@ -136,7 +145,8 @@ function show(found, withTotal) {
       for (const field of ["Current academic title", "Academic institution",
                            "Division / specialty", "Year appointed"]) {
         const repeated = field === "Division / specialty" && i > 0 && p[field] === rows[0][field];
-        if (p[field] && !repeated) add(block, "p", `${field}: ${p[field]}`);
+        const value = field === "Current academic title" ? academicTitle(p) : p[field];
+        if (value && !repeated) add(block, "p", `${field}: ${value}`);
       }
     });
   }
@@ -146,7 +156,7 @@ function show(found, withTotal) {
 function exportToExcel(found) {
   const columns = ["Last name", "First name", "Current academic title",
                    "Academic institution", "Division / specialty", "Year appointed"];
-  const rows = found.map(p => columns.map(c => p[c] ?? ""));
+  const rows = found.map(p => columns.map(c => c === "Current academic title" ? academicTitle(p) : (p[c] ?? "")));
   const sheet = XLSX.utils.aoa_to_sheet([columns, ...rows]);
   sheet["!cols"] = columns.map((c, i) => ({ wch: Math.max(c.length, ...rows.map(r => r[i].length)) + 2 }));
   const book = XLSX.utils.book_new();
